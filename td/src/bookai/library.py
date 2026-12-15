@@ -10,6 +10,14 @@ from typing import cast
 from bookai.book import Book, Status
 from bookai.library_member import LibraryMember
 
+MAX_LOANS_PER_MEMBER = 5
+LOAN_DURATION_DAYS = 21
+RENEWAL_DURATION_DAYS = 21
+DUE_SOON_DAYS = 3
+LATE_FEE_RATE = 0.5
+LATE_FEE_CURRENCY = "EUR"
+ISBN_SERVICE_MAX_DELAY_SECONDS = 0.02
+
 
 class LateFee:
     def __init__(self, rate: float, currency: str) -> None:
@@ -39,7 +47,7 @@ class Library:
         self._due: dict[str, dt.datetime] = {}
         self._history: list[tuple[str, str, str, dt.datetime]] = []
         self._notifications: list[str] = []
-        self._fee = LateFee(0.5, "EUR")
+        self._fee = LateFee(LATE_FEE_RATE, LATE_FEE_CURRENCY)
         self._tmp_late: int | None = None
         self._tmp_days: int | None = None
         self._db = sqlite3.connect(db_path)
@@ -153,17 +161,19 @@ class Library:
         )
 
     def _check_isbn_service(self) -> None:
-        time.sleep(random.random() * 0.02)
+        time.sleep(random.random() * ISBN_SERVICE_MAX_DELAY_SECONDS)
 
-    async def checkout(self, member_id: str, isbn: str, days: int = 21) -> dt.datetime:
+    async def checkout(
+        self, member_id: str, isbn: str, days: int = LOAN_DURATION_DAYS
+    ) -> dt.datetime:
         member = self.find_member(member_id)
         if member is None:
             raise Exception("Membre inconnu")
         book = self._find_book(isbn)
         if not book.is_available():
             raise Exception("Livre indisponible")
-        if len(member.borrowed_books()) >= 5:
-            raise Exception("Limite de 5 livres atteinte")
+        if len(member.borrowed_books()) >= MAX_LOANS_PER_MEMBER:
+            raise Exception("Limite de " + str(MAX_LOANS_PER_MEMBER) + " livres atteinte")
         self._check_isbn_service()
         due = dt.datetime.now() + dt.timedelta(days=days)
         member.borrow_book(book)
@@ -188,7 +198,7 @@ class Library:
             if member is not None:
                 if member.member_id() == member_id:
                     if self._due[isbn] > dt.datetime.now():
-                        self._due[isbn] = self._due[isbn] + dt.timedelta(days=21)
+                        self._due[isbn] = self._due[isbn] + dt.timedelta(days=RENEWAL_DURATION_DAYS)
                         self._history.append(("renew", isbn, member_id, dt.datetime.now()))
                         asyncio.create_task(self._persist_loan(isbn, member_id, self._due[isbn]))
 
@@ -247,7 +257,15 @@ class Library:
         member = cast(LibraryMember, self.find_member(member_id))
         book = self._find_book(isbn)
         subject = "Bientôt dû : " + book.title()
-        body = "Bonjour " + member.name() + ", « " + book.title() + " » est à rendre sous 3 jours."
+        body = (
+            "Bonjour "
+            + member.name()
+            + ", « "
+            + book.title()
+            + " » est à rendre sous "
+            + str(DUE_SOON_DAYS)
+            + " jours."
+        )
         self._notifications.append(
             "bibliotheque@example.org|" + member.email() + "|" + subject + "|" + body
         )
