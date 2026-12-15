@@ -109,3 +109,9 @@ def test_due_date_is_21_days_from_now(lib: Library) -> None:
     expected = dt.datetime.now() + dt.timedelta(days=21)
     due = asyncio.run(lib.checkout("m1", "111"))
     assert due - expected < dt.timedelta(milliseconds=10)
+
+
+@pytest.mark.parametrize("notify", ["notify_late", "notify_returned", "notify_due_soon"])
+def test_notify_unknown_member(lib: Library, notify: str) -> None:
+    with pytest.raises(Exception, match="Membre inconnu"):
+        getattr(lib, notify)("zzz", "111")
