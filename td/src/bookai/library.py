@@ -69,7 +69,7 @@ class Library:
 
     def search_by_author(self, text: str) -> list[Book]:
         results: list[Book] = []
-        for i, b in enumerate(self._books):
+        for b in self._books:
             if text.lower() in b.author().lower():
                 results.append(b)
         return results
