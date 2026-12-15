@@ -236,7 +236,9 @@ class Library:
         return total
 
     def notify_late(self, member_id: str, isbn: str) -> None:
-        member = cast(LibraryMember, self.find_member(member_id))
+        member = self.find_member(member_id)
+        if member is None:
+            raise Exception("Membre inconnu")
         book = self._find_book(isbn)
         subject = "Retard : " + book.title()
         body = "Bonjour " + member.name() + ", « " + book.title() + " » est en retard."
@@ -245,7 +247,9 @@ class Library:
         )
 
     def notify_returned(self, member_id: str, isbn: str) -> None:
-        member = cast(LibraryMember, self.find_member(member_id))
+        member = self.find_member(member_id)
+        if member is None:
+            raise Exception("Membre inconnu")
         book = self._find_book(isbn)
         subject = "Retour : " + book.title()
         body = "Bonjour " + member.name() + ", nous avons bien reçu « " + book.title() + " »."
@@ -254,7 +258,9 @@ class Library:
         )
 
     def notify_due_soon(self, member_id: str, isbn: str) -> None:
-        member = cast(LibraryMember, self.find_member(member_id))
+        member = self.find_member(member_id)
+        if member is None:
+            raise Exception("Membre inconnu")
         book = self._find_book(isbn)
         subject = "Bientôt dû : " + book.title()
         body = (
