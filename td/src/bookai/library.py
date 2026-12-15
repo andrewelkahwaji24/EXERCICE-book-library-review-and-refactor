@@ -87,17 +87,13 @@ class Library:
     def status_label(self, book: Book) -> str:
         if book.status() == "available":
             return "disponible"
-        else:
-            if book.status() == "borrowed":
-                if book.isbn() in self._due:
-                    return "emprunté jusqu'au " + self._due[book.isbn()].strftime("%d/%m/%Y")
-                else:
-                    return "emprunté"
-            else:
-                if book.status() == "lost":
-                    return "perdu"
-                else:
-                    return "inconnu"
+        if book.status() == "lost":
+            return "perdu"
+        if book.status() == "borrowed":
+            if book.isbn() in self._due:
+                return "emprunté jusqu'au " + self._due[book.isbn()].strftime("%d/%m/%Y")
+            return "emprunté"
+        return "inconnu"
 
     def mark_lost(self, isbn: str) -> None:
         book = self._find_book(isbn)
