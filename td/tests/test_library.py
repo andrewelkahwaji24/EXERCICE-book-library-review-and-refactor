@@ -115,3 +115,10 @@ def test_due_date_is_21_days_from_now(lib: Library) -> None:
 def test_notify_unknown_member(lib: Library, notify: str) -> None:
     with pytest.raises(Exception, match="Membre inconnu"):
         getattr(lib, notify)("zzz", "111")
+
+
+def test_mark_lost_then_found(lib: Library) -> None:
+    lib.mark_lost("111")
+    assert lib.status_label(lib.books()[0]) == "perdu"
+    lib.mark_found("111")
+    assert lib.status_label(lib.books()[0]) == "disponible"

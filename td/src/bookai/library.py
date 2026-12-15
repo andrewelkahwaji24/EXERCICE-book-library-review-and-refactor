@@ -5,9 +5,8 @@ import datetime as dt
 import random
 import sqlite3
 import time
-from typing import cast
 
-from bookai.book import Book, Status
+from bookai.book import Book
 from bookai.library_member import LibraryMember
 
 MAX_LOANS_PER_MEMBER = 5
@@ -102,8 +101,7 @@ class Library:
 
     def mark_lost(self, isbn: str) -> None:
         book = self._find_book(isbn)
-        status = "lost"
-        book.set_status(cast(Status, status))
+        book.set_status("lost")
 
     def mark_found(self, isbn: str) -> None:
         book = self._find_book(isbn)
