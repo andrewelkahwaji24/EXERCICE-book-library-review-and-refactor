@@ -1,8 +1,5 @@
 """Bibliothèque : catalogue, prêts, amendes, e-mails et historique."""
 
-# v2 : les prêts en mémoire et la table SQLite sont désormais toujours
-# synchronisés (voir #214), plus besoin de s'en occuper à la main.
-
 import asyncio
 import datetime as dt
 import random
