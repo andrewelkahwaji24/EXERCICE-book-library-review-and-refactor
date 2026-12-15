@@ -14,20 +14,20 @@
 
 ## 1. Identification de l'équipe
 
-- **Préfixe :** `<année>-<etablissement>-<groupe>` — ex. `2026-M1-ICE-DUPONT`
+- **Préfixe :** `2026-M1-ICE-EL-KAHWAJI`
   - `année` = année universitaire (ex. `2026`)
   - `etablissement` = établissement et promotion (ex. `M1-ICE`)
   - `groupe` = nom de famille du porteur, **sans accent, en majuscules**
     (ex. `DUPONT`, `LEFEVRE`, `MARTIN-GARCIA`)
-- **Porteur de l'équipe :** (nom + pseudo GitHub)
+- **Porteur de l'équipe :** Andrew EL KAHWAJI (`andrewelkahwaji24`)
 
 ## 2. Étudiants de l'équipe
 
 | Nom (état civil) | Pseudo GitHub | Rôle |
 |------------------|---------------|------|
-|                  |               | porteur |
-|                  |               | membre |
-|                  |               | membre |
+| Andrew EL KAHWAJI | andrewelkahwaji24 | porteur |
+| Grigorii ZHELEZNIAKOV | North0s | membre |
+| Hans Kanen SOOBBOOROYEN | HansSoobbooroyen | membre |
 
 ## 3. Rendu
 
