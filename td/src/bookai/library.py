@@ -56,7 +56,7 @@ class Library:
         )
         self._db.commit()
 
-    def add_book(self, book: Book, replace: bool = False) -> None:
+    def add_book(self, book: Book) -> None:
         for b in self._books:
             if b.isbn() == book.isbn():
                 raise Exception("ISBN déjà présent au catalogue")
