@@ -1,5 +1,6 @@
 import asyncio
 import datetime as dt
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -198,3 +199,33 @@ def test_mark_lost_then_found(lib: Library) -> None:
     assert lib.status_label(lib.books()[0]) == "perdu"
     lib.mark_found("111")
     assert lib.status_label(lib.books()[0]) == "disponible"
+
+
+async def _failing_write(*_args: object) -> None:
+    raise sqlite3.OperationalError("base indisponible")
+
+
+def test_failed_checkout_leaves_memory_unchanged(
+    lib: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lib, "_persist_loan", _failing_write)
+    with pytest.raises(sqlite3.OperationalError):
+        asyncio.run(lib.checkout("m1", "111"))
+    member = lib.find_member("m1")
+    assert member is not None
+    assert member.borrowed_count() == 0
+    assert lib.books()[0].is_available()
+
+
+def test_failed_return_keeps_the_loan(lib: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    asyncio.run(lib.checkout("m1", "111"))
+    monkeypatch.setattr(lib, "_persist_return", _failing_write)
+    with pytest.raises(sqlite3.OperationalError):
+        asyncio.run(lib.return_book("m1", "111"))
+    assert not lib.books()[0].is_available()
+    assert lib.due_date("111") is not None
+
+
+def test_return_of_a_book_not_borrowed_by_member(lib: Library) -> None:
+    with pytest.raises(LoanNotFoundError):
+        asyncio.run(lib.return_book("m1", "111"))
