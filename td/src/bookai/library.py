@@ -187,14 +187,16 @@ class Library:
         await self._persist_return(isbn)
 
     async def renew(self, member_id: str, isbn: str) -> None:
-        if isbn in self._due:
-            member = self.find_member(member_id)
-            if member is not None:
-                if member.member_id() == member_id:
-                    if self._due[isbn] > dt.datetime.now():
-                        self._due[isbn] = self._due[isbn] + dt.timedelta(days=RENEWAL_DURATION_DAYS)
-                        self._history.append(("renew", isbn, member_id, dt.datetime.now()))
-                        asyncio.create_task(self._persist_loan(isbn, member_id, self._due[isbn]))
+        if isbn not in self._due:
+            return
+        member = self.find_member(member_id)
+        if member is None:
+            return
+        if self._due[isbn] <= dt.datetime.now():
+            return
+        self._due[isbn] = self._due[isbn] + dt.timedelta(days=RENEWAL_DURATION_DAYS)
+        self._history.append(("renew", isbn, member_id, dt.datetime.now()))
+        asyncio.create_task(self._persist_loan(isbn, member_id, self._due[isbn]))
 
     def due_date(self, isbn: str) -> dt.datetime | None:
         return self._due.get(isbn)
