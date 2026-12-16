@@ -80,7 +80,6 @@ class Library:
     def __init__(self, db_path: str = ":memory:") -> None:
         self._books: list[Book] = []
         self._members: list[LibraryMember] = []
-        self._due: dict[str, dt.datetime] = {}
         self._history: list[tuple[str, str, str, dt.datetime]] = []
         self._notifications: list[str] = []
         self._fee = LateFee(LATE_FEE_RATE, LATE_FEE_CURRENCY)
@@ -125,8 +124,9 @@ class Library:
         if book.status() == "lost":
             return "perdu"
         if book.status() == "borrowed":
-            if book.isbn() in self._due:
-                return "emprunté jusqu'au " + self._due[book.isbn()].strftime("%d/%m/%Y")
+            due = self.due_date(book.isbn())
+            if due is not None:
+                return "emprunté jusqu'au " + due.strftime("%d/%m/%Y")
             return "emprunté"
         return "inconnu"
 
@@ -196,7 +196,6 @@ class Library:
         due = dt.datetime.now() + dt.timedelta(days=days)
         self._check_isbn_service()
         member.borrow_book(book)
-        self._due[isbn] = due
         self._history.append(("checkout", isbn, member_id, dt.datetime.now()))
         await self._persist_loan(isbn, member_id, due)
         return due
@@ -207,26 +206,31 @@ class Library:
             raise UnknownMemberError("Membre inconnu")
         book = self._find_book(isbn)
         member.return_book(book)
-        del self._due[isbn]
         self._history.append(("return", isbn, member_id, dt.datetime.now()))
         await self._persist_return(isbn)
 
     async def renew(self, member_id: str, isbn: str) -> None:
         if self.find_member(member_id) is None:
             raise UnknownMemberError("Membre inconnu")
-        if isbn not in self._due:
+        due = self.due_date(isbn)
+        if due is None:
             raise LoanNotFoundError("Aucun prêt en cours pour ce livre")
-        if self._due[isbn] <= dt.datetime.now():
+        if due <= dt.datetime.now():
             raise RenewalRefusedError("Prêt en retard, renouvellement impossible")
-        self._due[isbn] = self._due[isbn] + dt.timedelta(days=RENEWAL_DURATION_DAYS)
+        new_due = due + dt.timedelta(days=RENEWAL_DURATION_DAYS)
         self._history.append(("renew", isbn, member_id, dt.datetime.now()))
-        await self._persist_loan(isbn, member_id, self._due[isbn])
+        await self._persist_loan(isbn, member_id, new_due)
 
     def due_date(self, isbn: str) -> dt.datetime | None:
-        return self._due.get(isbn)
+        row = self._db.execute("SELECT due FROM loans WHERE isbn = ?", (isbn,)).fetchone()
+        if row is None:
+            return None
+        return dt.datetime.fromisoformat(row[0])
 
     def overdue_isbns(self) -> list[str]:
-        return [isbn for isbn, due in self._due.items() if due < dt.datetime.now()]
+        now = dt.datetime.now()
+        rows = self._db.execute("SELECT isbn, due FROM loans ORDER BY isbn").fetchall()
+        return [isbn for isbn, due in rows if dt.datetime.fromisoformat(due) < now]
 
     async def _persist_loan(self, isbn: str, member_id: str, due: dt.datetime) -> None:
         self._db.execute(
@@ -248,7 +252,7 @@ class Library:
             raise UnknownMemberError("Membre inconnu")
         total = 0.0
         for book in member.borrowed_books():
-            due = self._due.get(book.isbn())
+            due = self.due_date(book.isbn())
             if due is not None and due < dt.datetime.now():
                 late_days = (dt.datetime.now() - due).days
                 total = total + self._fee.amount(max(late_days, 0))
