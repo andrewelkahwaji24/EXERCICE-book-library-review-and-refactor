@@ -35,8 +35,6 @@ class Library:
         self._history: list[tuple[str, str, str, dt.datetime]] = []
         self._notifications: list[str] = []
         self._fee = LateFee(LATE_FEE_RATE, LATE_FEE_CURRENCY)
-        self._tmp_late: int | None = None
-        self._tmp_days: int | None = None
         self._db = sqlite3.connect(db_path)
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS loans (isbn TEXT PRIMARY KEY, mbr_id TEXT, due TEXT)"
@@ -214,9 +212,8 @@ class Library:
         for book in member.borrowed_books():
             due = self._due.get(book.isbn())
             if due is not None and due < dt.datetime.now():
-                self._tmp_late = (dt.datetime.now() - due).days
-                self._tmp_days = max(self._tmp_late, 0)
-                total = total + self._fee.amount(self._tmp_days)
+                late_days = (dt.datetime.now() - due).days
+                total = total + self._fee.amount(max(late_days, 0))
         return total
 
     def notify_late(self, member_id: str, isbn: str) -> None:
