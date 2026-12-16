@@ -43,7 +43,19 @@ class DuplicateMemberNameError(InvalidMemberError):
     pass
 
 
+class DuplicateMemberIdError(InvalidMemberError):
+    pass
+
+
 class UnknownMemberError(LibraryError):
+    pass
+
+
+class LoanNotFoundError(LibraryError):
+    pass
+
+
+class RenewalRefusedError(LibraryError):
     pass
 
 
@@ -143,13 +155,21 @@ class Library:
             raise InvalidEmailError("Adresse e-mail invalide : " + email)
         if name == "":
             name = email.split("@")[0]
-        elif any(m.name() == name for m in self._members):
+        if any(m.name() == name for m in self._members):
             raise DuplicateMemberNameError("Un membre s'appelle déjà " + name)
         if member_id == "":
-            member_id = "M" + str(len(self._members))
+            member_id = self._next_member_id()
+        elif self.find_member(member_id) is not None:
+            raise DuplicateMemberIdError("Identifiant déjà utilisé : " + member_id)
         member = LibraryMember(member_id, name, email)
         self._members.append(member)
         return member
+
+    def _next_member_id(self) -> str:
+        number = len(self._members)
+        while self.find_member(f"M{number}") is not None:
+            number += 1
+        return f"M{number}"
 
     def summary(self, member_id: str) -> str:
         member = self.find_member(member_id)
@@ -202,13 +222,12 @@ class Library:
         await self._persist_return(isbn)
 
     async def renew(self, member_id: str, isbn: str) -> None:
+        if self.find_member(member_id) is None:
+            raise UnknownMemberError("Membre inconnu")
         if isbn not in self._due:
-            return
-        member = self.find_member(member_id)
-        if member is None:
-            return
+            raise LoanNotFoundError("Aucun prêt en cours pour ce livre")
         if self._due[isbn] <= dt.datetime.now():
-            return
+            raise RenewalRefusedError("Prêt en retard, renouvellement impossible")
         self._due[isbn] = self._due[isbn] + dt.timedelta(days=RENEWAL_DURATION_DAYS)
         self._history.append(("renew", isbn, member_id, dt.datetime.now()))
         await self._persist_loan(isbn, member_id, self._due[isbn])
