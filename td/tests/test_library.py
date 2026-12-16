@@ -7,10 +7,13 @@ from bookai.book import Book
 from bookai.library import (
     BookUnavailableError,
     DuplicateIsbnError,
+    DuplicateMemberIdError,
     DuplicateMemberNameError,
     InvalidEmailError,
     Library,
     LoanLimitReachedError,
+    LoanNotFoundError,
+    RenewalRefusedError,
     UnknownMemberError,
 )
 from bookai.library_member import LibraryMember
@@ -112,6 +115,40 @@ def test_register_rejects_duplicate_name(lib: Library) -> None:
     lib.register("m2", "Bob", "bob@example.org")
     with pytest.raises(DuplicateMemberNameError):
         lib.register("m3", "Bob", "bob2@example.org")
+
+
+def test_register_rejects_duplicate_derived_name(lib: Library) -> None:
+    lib.register("m2", "", "bob@example.org")
+    with pytest.raises(DuplicateMemberNameError):
+        lib.register("m3", "", "bob@example.net")
+
+
+def test_register_generates_unused_id(lib: Library) -> None:
+    lib.register("M2", "Bob", "bob@example.org")
+    member = lib.register("", "Carol", "carol@example.org")
+    assert member.member_id() == "M3"
+
+
+def test_register_rejects_duplicate_id(lib: Library) -> None:
+    with pytest.raises(DuplicateMemberIdError):
+        lib.register("m1", "Bob", "bob@example.org")
+
+
+def test_renew_unknown_member(lib: Library) -> None:
+    asyncio.run(lib.checkout("m1", "111"))
+    with pytest.raises(UnknownMemberError):
+        asyncio.run(lib.renew("zzz", "111"))
+
+
+def test_renew_without_loan(lib: Library) -> None:
+    with pytest.raises(LoanNotFoundError):
+        asyncio.run(lib.renew("m1", "111"))
+
+
+def test_renew_overdue_loan_is_refused(lib: Library) -> None:
+    asyncio.run(lib.checkout("m1", "111", days=-1))
+    with pytest.raises(RenewalRefusedError):
+        asyncio.run(lib.renew("m1", "111"))
 
 
 def test_summary(lib: Library) -> None:
