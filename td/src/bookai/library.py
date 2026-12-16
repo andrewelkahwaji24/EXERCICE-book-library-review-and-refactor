@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 
-from bookai.book import Book
+from bookai.book import Book, BookStatus
 from bookai.library_member import LibraryMember
 
 MAX_LOANS_PER_MEMBER = 5
@@ -119,11 +119,11 @@ class Library:
         raise BookNotFoundError("Livre introuvable")
 
     def status_label(self, book: Book) -> str:
-        if book.status() == "available":
+        if book.status() is BookStatus.AVAILABLE:
             return "disponible"
-        if book.status() == "lost":
+        if book.status() is BookStatus.LOST:
             return "perdu"
-        if book.status() == "borrowed":
+        if book.status() is BookStatus.BORROWED:
             due = self.due_date(book.isbn())
             if due is not None:
                 return "emprunté jusqu'au " + due.strftime("%d/%m/%Y")
@@ -132,11 +132,11 @@ class Library:
 
     def mark_lost(self, isbn: str) -> None:
         book = self._find_book(isbn)
-        book.set_status("lost")
+        book.mark_lost()
 
     def mark_found(self, isbn: str) -> None:
         book = self._find_book(isbn)
-        book.set_status("available")
+        book.mark_found()
 
     def add_member(self, member: LibraryMember) -> None:
         self._members.append(member)
