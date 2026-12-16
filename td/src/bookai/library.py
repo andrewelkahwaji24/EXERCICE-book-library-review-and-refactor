@@ -23,18 +23,6 @@ class LateFee:
         self.rate = rate
         self.currency = currency
 
-    def get_rate(self) -> float:
-        return self.rate
-
-    def set_rate(self, rate: float) -> None:
-        self.rate = rate
-
-    def get_currency(self) -> str:
-        return self.currency
-
-    def set_currency(self, currency: str) -> None:
-        self.currency = currency
-
     def amount(self, days: int) -> float:
         return days * self.rate
 
@@ -228,7 +216,7 @@ class Library:
             if due is not None and due < dt.datetime.now():
                 self._tmp_late = (dt.datetime.now() - due).days
                 self._tmp_days = max(self._tmp_late, 0)
-                total = total + self._tmp_days * self._fee.rate
+                total = total + self._fee.amount(self._tmp_days)
         return total
 
     def notify_late(self, member_id: str, isbn: str) -> None:
