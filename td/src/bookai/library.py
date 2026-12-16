@@ -5,19 +5,17 @@ import random
 import re
 import sqlite3
 import time
-from collections import deque
 
 from bookai.book import Book, BookStatus
 from bookai.library_member import LibraryMember
+from bookai.notifier import Notifier
 
 MAX_LOANS_PER_MEMBER = 5
 LOAN_DURATION_DAYS = 21
 RENEWAL_DURATION_DAYS = 21
-DUE_SOON_DAYS = 3
 LATE_FEE_RATE = 0.5
 LATE_FEE_CURRENCY = "EUR"
 ISBN_SERVICE_MAX_DELAY_SECONDS = 0.02
-MAX_STORED_NOTIFICATIONS = 100
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -82,7 +80,7 @@ class Library:
     def __init__(self, db_path: str = ":memory:") -> None:
         self._books: list[Book] = []
         self._members: list[LibraryMember] = []
-        self._notifications: deque[str] = deque(maxlen=MAX_STORED_NOTIFICATIONS)
+        self._notifier = Notifier()
         self._fee = LateFee(LATE_FEE_RATE, LATE_FEE_CURRENCY)
         self._db = sqlite3.connect(db_path)
         self._db.execute(
@@ -284,36 +282,14 @@ class Library:
             raise UnknownMemberError("Membre inconnu")
         return member, self._find_book(isbn)
 
-    def _notify(self, member: LibraryMember, subject: str, body: str) -> None:
-        self._notifications.append(
-            "bibliotheque@example.org|" + member.email() + "|" + subject + "|" + body
-        )
-
     def notify_late(self, member_id: str, isbn: str) -> None:
-        member, book = self._find_member_and_book(member_id, isbn)
-        subject = "Retard : " + book.title()
-        body = "Bonjour " + member.name() + ", « " + book.title() + " » est en retard."
-        self._notify(member, subject, body)
+        self._notifier.late(*self._find_member_and_book(member_id, isbn))
 
     def notify_returned(self, member_id: str, isbn: str) -> None:
-        member, book = self._find_member_and_book(member_id, isbn)
-        subject = "Retour : " + book.title()
-        body = "Bonjour " + member.name() + ", nous avons bien reçu « " + book.title() + " »."
-        self._notify(member, subject, body)
+        self._notifier.returned(*self._find_member_and_book(member_id, isbn))
 
     def notify_due_soon(self, member_id: str, isbn: str) -> None:
-        member, book = self._find_member_and_book(member_id, isbn)
-        subject = "Bientôt dû : " + book.title()
-        body = (
-            "Bonjour "
-            + member.name()
-            + ", « "
-            + book.title()
-            + " » est à rendre sous "
-            + str(DUE_SOON_DAYS)
-            + " jours."
-        )
-        self._notify(member, subject, body)
+        self._notifier.due_soon(*self._find_member_and_book(member_id, isbn))
 
     def sent_mails(self) -> list[str]:
-        return list(self._notifications)
+        return self._notifier.sent_mails()
