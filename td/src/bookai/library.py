@@ -1,6 +1,5 @@
 """Bibliothèque : catalogue, prêts, amendes, e-mails et historique."""
 
-import asyncio
 import datetime as dt
 import random
 import sqlite3
@@ -212,7 +211,7 @@ class Library:
             return
         self._due[isbn] = self._due[isbn] + dt.timedelta(days=RENEWAL_DURATION_DAYS)
         self._history.append(("renew", isbn, member_id, dt.datetime.now()))
-        asyncio.create_task(self._persist_loan(isbn, member_id, self._due[isbn]))
+        await self._persist_loan(isbn, member_id, self._due[isbn])
 
     def due_date(self, isbn: str) -> dt.datetime | None:
         return self._due.get(isbn)
