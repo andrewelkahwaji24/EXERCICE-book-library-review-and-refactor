@@ -18,7 +18,17 @@ class LibraryMember:
         return self._email
 
     def borrowed_books(self) -> list[Book]:
-        return self._borrowed_books
+        return list(self._borrowed_books)
+
+    def borrowed_count(self) -> int:
+        return len(self._borrowed_books)
+
+    def has_reached_loan_limit(self, limit: int) -> bool:
+        return self.borrowed_count() >= limit
+
+    def summary(self) -> str:
+        first = self._borrowed_books[0].title() if self._borrowed_books else "aucun"
+        return f"{self._name} : {self.borrowed_count()} livre(s), premier : {first}"
 
     def borrow_book(self, book: Book) -> None:
         self._borrowed_books.append(book)
