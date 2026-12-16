@@ -7,6 +7,7 @@ import pytest
 
 from bookai.book import Book
 from bookai.library import (
+    MAX_STORED_NOTIFICATIONS,
     BookUnavailableError,
     DuplicateIsbnError,
     DuplicateMemberIdError,
@@ -229,3 +230,25 @@ def test_failed_return_keeps_the_loan(lib: Library, monkeypatch: pytest.MonkeyPa
 def test_return_of_a_book_not_borrowed_by_member(lib: Library) -> None:
     with pytest.raises(LoanNotFoundError):
         asyncio.run(lib.return_book("m1", "111"))
+
+
+def test_history_is_kept_in_database(tmp_path: Path) -> None:
+    db_path = str(tmp_path / "loans.db")
+    first = Library(db_path)
+    first.add_book(Book("Dune", "Frank Herbert", 1965, "111"))
+    first.add_member(LibraryMember("m1", "Alice", "alice@example.org"))
+    asyncio.run(first.checkout("m1", "111"))
+    asyncio.run(first.return_book("m1", "111"))
+    first.close()
+    reopened = Library(db_path)
+    assert [(kind, member) for kind, member, _ in reopened.history("111")] == [
+        ("checkout", "m1"),
+        ("return", "m1"),
+    ]
+    reopened.close()
+
+
+def test_stored_notifications_are_capped(lib: Library) -> None:
+    for _ in range(MAX_STORED_NOTIFICATIONS + 10):
+        lib.notify_late("m1", "111")
+    assert len(lib.sent_mails()) == MAX_STORED_NOTIFICATIONS
