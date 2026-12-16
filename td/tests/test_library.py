@@ -156,6 +156,18 @@ def test_summary(lib: Library) -> None:
     assert lib.summary("m1") == "Alice : 1 livre(s), premier : Dune"
 
 
+def test_summary_without_loan(lib: Library) -> None:
+    assert lib.summary("m1") == "Alice : 0 livre(s), premier : aucun"
+
+
+def test_borrowed_books_cannot_be_changed_from_outside(lib: Library) -> None:
+    asyncio.run(lib.checkout("m1", "111"))
+    member = lib.find_member("m1")
+    assert member is not None
+    member.borrowed_books().clear()
+    assert member.borrowed_count() == 1
+
+
 def test_due_date_is_21_days_from_now(lib: Library) -> None:
     expected = dt.datetime.now() + dt.timedelta(days=21)
     due = asyncio.run(lib.checkout("m1", "111"))

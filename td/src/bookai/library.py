@@ -175,17 +175,7 @@ class Library:
         member = self.find_member(member_id)
         if member is None:
             raise UnknownMemberError("Membre inconnu")
-        if len(member.borrowed_books()) > 0:
-            first = member.borrowed_books()[0].title()
-        else:
-            first = "aucun"
-        return (
-            member.name()
-            + " : "
-            + str(len(member.borrowed_books()))
-            + " livre(s), premier : "
-            + first
-        )
+        return member.summary()
 
     def _check_isbn_service(self) -> None:
         time.sleep(random.random() * ISBN_SERVICE_MAX_DELAY_SECONDS)
@@ -199,7 +189,7 @@ class Library:
         book = self._find_book(isbn)
         if not book.is_available():
             raise BookUnavailableError("Livre indisponible")
-        if len(member.borrowed_books()) >= MAX_LOANS_PER_MEMBER:
+        if member.has_reached_loan_limit(MAX_LOANS_PER_MEMBER):
             raise LoanLimitReachedError(
                 "Limite de " + str(MAX_LOANS_PER_MEMBER) + " livres atteinte"
             )
