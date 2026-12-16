@@ -1,4 +1,4 @@
-"""Bibliothèque : catalogue, prêts, amendes, e-mails et historique."""
+"""Bibliothèque : coordonne le catalogue, les membres, les prêts et les e-mails."""
 
 import datetime as dt
 import random
@@ -7,144 +7,89 @@ import sqlite3
 import time
 
 from bookai.book import Book, BookStatus
+from bookai.catalog import Catalog
+from bookai.clock import Clock
+from bookai.errors import (
+    BookUnavailableError,
+    DuplicateMemberIdError,
+    DuplicateMemberNameError,
+    InvalidEmailError,
+    LoanLimitReachedError,
+    LoanNotFoundError,
+    RenewalRefusedError,
+    UnknownMemberError,
+)
+from bookai.fine_calculator import FineCalculator
 from bookai.library_member import LibraryMember
+from bookai.loan import Loan
+from bookai.loan_history import LoanHistory
+from bookai.loan_repository import LoanRepository
 from bookai.notifier import Notifier
 
 MAX_LOANS_PER_MEMBER = 5
 LOAN_DURATION_DAYS = 21
 RENEWAL_DURATION_DAYS = 21
-LATE_FEE_RATE = 0.5
-LATE_FEE_CURRENCY = "EUR"
 ISBN_SERVICE_MAX_DELAY_SECONDS = 0.02
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-class LibraryError(Exception):
-    """Base commune des erreurs de règles métier de la bibliothèque."""
-
-
-class DuplicateIsbnError(LibraryError):
-    pass
-
-
-class BookNotFoundError(LibraryError):
-    pass
-
-
-class InvalidMemberError(LibraryError):
-    pass
-
-
-class InvalidEmailError(InvalidMemberError):
-    pass
-
-
-class DuplicateMemberNameError(InvalidMemberError):
-    pass
-
-
-class DuplicateMemberIdError(InvalidMemberError):
-    pass
-
-
-class UnknownMemberError(LibraryError):
-    pass
-
-
-class LoanNotFoundError(LibraryError):
-    pass
-
-
-class RenewalRefusedError(LibraryError):
-    pass
-
-
-class BookUnavailableError(LibraryError):
-    pass
-
-
-class LoanLimitReachedError(LibraryError):
-    pass
-
-
-class LateFee:
-    def __init__(self, rate: float, currency: str) -> None:
-        self.rate = rate
-        self.currency = currency
-
-    def amount(self, days: int) -> float:
-        return days * self.rate
-
-
 class Library:
-    def __init__(self, db_path: str = ":memory:") -> None:
-        self._books: list[Book] = []
-        self._members: list[LibraryMember] = []
-        self._notifier = Notifier()
-        self._fee = LateFee(LATE_FEE_RATE, LATE_FEE_CURRENCY)
+    def __init__(
+        self,
+        db_path: str = ":memory:",
+        *,
+        clock: Clock | None = None,
+        loans: LoanRepository | None = None,
+    ) -> None:
         self._db = sqlite3.connect(db_path)
-        self._db.execute(
-            "CREATE TABLE IF NOT EXISTS loans (isbn TEXT PRIMARY KEY, mbr_id TEXT, due TEXT)"
-        )
-        self._db.execute(
-            "CREATE TABLE IF NOT EXISTS loan_events (kind TEXT, isbn TEXT, mbr_id TEXT, at TEXT)"
-        )
-        self._db.commit()
+        self._clock = clock or Clock()
+        self._catalog = Catalog()
+        self._members: list[LibraryMember] = []
+        self._loans = loans or LoanRepository(self._db)
+        self._history = LoanHistory(self._db)
+        self._fines = FineCalculator()
+        self._notifier = Notifier()
+
+    def close(self) -> None:
+        self._db.close()
+
+    # Catalogue
 
     def add_book(self, book: Book) -> None:
-        for b in self._books:
-            if b.isbn() == book.isbn():
-                raise DuplicateIsbnError("ISBN déjà présent au catalogue")
-        self._books.append(book)
+        self._catalog.add(book)
 
     def books(self) -> list[Book]:
-        return self._books
+        return self._catalog.books()
 
     def search_by_title(self, text: str) -> list[Book]:
-        results: list[Book] = []
-        for b in self._books:
-            if text.lower() in b.title().lower():
-                results.append(b)
-        return results
+        return self._catalog.search_by_title(text)
 
     def search_by_author(self, text: str) -> list[Book]:
-        results: list[Book] = []
-        for b in self._books:
-            if text.lower() in b.author().lower():
-                results.append(b)
-        return results
+        return self._catalog.search_by_author(text)
 
-    def _find_book(self, isbn: str) -> Book:
-        for b in self._books:
-            if b.isbn() == isbn:
-                return b
-        raise BookNotFoundError("Livre introuvable")
+    def mark_lost(self, isbn: str) -> None:
+        self._catalog.find(isbn).mark_lost()
+
+    def mark_found(self, isbn: str) -> None:
+        self._catalog.find(isbn).mark_found()
 
     def status_label(self, book: Book) -> str:
         if book.status() is BookStatus.AVAILABLE:
             return "disponible"
         if book.status() is BookStatus.LOST:
             return "perdu"
-        if book.status() is BookStatus.BORROWED:
-            due = self.due_date(book.isbn())
-            if due is not None:
-                return "emprunté jusqu'au " + due.strftime("%d/%m/%Y")
+        due = self.due_date(book.isbn())
+        if due is None:
             return "emprunté"
-        return "inconnu"
+        return "emprunté jusqu'au " + due.strftime("%d/%m/%Y")
 
-    def mark_lost(self, isbn: str) -> None:
-        book = self._find_book(isbn)
-        book.mark_lost()
-
-    def mark_found(self, isbn: str) -> None:
-        book = self._find_book(isbn)
-        book.mark_found()
+    # Membres
 
     def add_member(self, member: LibraryMember) -> None:
         self._members.append(member)
 
     def members(self) -> list[LibraryMember]:
-        return self._members
+        return list(self._members)
 
     def find_member(self, member_id: str) -> LibraryMember | None:
         for m in self._members:
@@ -173,11 +118,16 @@ class Library:
             number += 1
         return f"M{number}"
 
-    def summary(self, member_id: str) -> str:
+    def _require_member(self, member_id: str) -> LibraryMember:
         member = self.find_member(member_id)
         if member is None:
             raise UnknownMemberError("Membre inconnu")
-        return member.summary()
+        return member
+
+    def summary(self, member_id: str) -> str:
+        return self._require_member(member_id).summary()
+
+    # Prêts
 
     def _check_isbn_service(self) -> None:
         time.sleep(random.random() * ISBN_SERVICE_MAX_DELAY_SECONDS)
@@ -185,102 +135,61 @@ class Library:
     async def checkout(
         self, member_id: str, isbn: str, days: int = LOAN_DURATION_DAYS
     ) -> dt.datetime:
-        member = self.find_member(member_id)
-        if member is None:
-            raise UnknownMemberError("Membre inconnu")
-        book = self._find_book(isbn)
+        member = self._require_member(member_id)
+        book = self._catalog.find(isbn)
         if not book.is_available():
             raise BookUnavailableError("Livre indisponible")
         if member.has_reached_loan_limit(MAX_LOANS_PER_MEMBER):
-            raise LoanLimitReachedError(
-                "Limite de " + str(MAX_LOANS_PER_MEMBER) + " livres atteinte"
-            )
-        due = dt.datetime.now() + dt.timedelta(days=days)
+            raise LoanLimitReachedError(f"Limite de {MAX_LOANS_PER_MEMBER} livres atteinte")
+        due = self._clock.now() + dt.timedelta(days=days)
         self._check_isbn_service()
-        await self._persist_loan(isbn, member_id, due)
+        await self._loans.save(Loan(isbn, member_id, due))
         member.borrow_book(book)
-        self._record_event("checkout", isbn, member_id)
+        self._history.record("checkout", isbn, member_id, self._clock.now())
         return due
 
     async def return_book(self, member_id: str, isbn: str) -> None:
-        member = self.find_member(member_id)
-        if member is None:
-            raise UnknownMemberError("Membre inconnu")
-        book = self._find_book(isbn)
+        member = self._require_member(member_id)
+        book = self._catalog.find(isbn)
         if not member.has_borrowed(book):
             raise LoanNotFoundError("Ce membre n'a pas emprunté ce livre")
-        await self._persist_return(isbn)
+        await self._loans.delete(isbn)
         member.return_book(book)
-        self._record_event("return", isbn, member_id)
+        self._history.record("return", isbn, member_id, self._clock.now())
 
     async def renew(self, member_id: str, isbn: str) -> None:
-        if self.find_member(member_id) is None:
-            raise UnknownMemberError("Membre inconnu")
-        due = self.due_date(isbn)
-        if due is None:
+        self._require_member(member_id)
+        loan = self._loans.find(isbn)
+        if loan is None:
             raise LoanNotFoundError("Aucun prêt en cours pour ce livre")
-        if due <= dt.datetime.now():
+        if not loan.due > self._clock.now():
             raise RenewalRefusedError("Prêt en retard, renouvellement impossible")
-        new_due = due + dt.timedelta(days=RENEWAL_DURATION_DAYS)
-        await self._persist_loan(isbn, member_id, new_due)
-        self._record_event("renew", isbn, member_id)
-
-    def _record_event(self, kind: str, isbn: str, member_id: str) -> None:
-        with self._db:
-            self._db.execute(
-                "INSERT INTO loan_events (kind, isbn, mbr_id, at) VALUES (?, ?, ?, ?)",
-                (kind, isbn, member_id, dt.datetime.now().isoformat()),
-            )
-
-    def history(self, isbn: str) -> list[tuple[str, str, dt.datetime]]:
-        rows = self._db.execute(
-            "SELECT kind, mbr_id, at FROM loan_events WHERE isbn = ? ORDER BY rowid", (isbn,)
-        ).fetchall()
-        return [(kind, member_id, dt.datetime.fromisoformat(at)) for kind, member_id, at in rows]
+        new_due = loan.due + dt.timedelta(days=RENEWAL_DURATION_DAYS)
+        await self._loans.save(Loan(isbn, member_id, new_due))
+        self._history.record("renew", isbn, member_id, self._clock.now())
 
     def due_date(self, isbn: str) -> dt.datetime | None:
-        row = self._db.execute("SELECT due FROM loans WHERE isbn = ?", (isbn,)).fetchone()
-        if row is None:
-            return None
-        return dt.datetime.fromisoformat(row[0])
+        loan = self._loans.find(isbn)
+        return None if loan is None else loan.due
 
     def overdue_isbns(self) -> list[str]:
-        now = dt.datetime.now()
-        rows = self._db.execute("SELECT isbn, due FROM loans ORDER BY isbn").fetchall()
-        return [isbn for isbn, due in rows if dt.datetime.fromisoformat(due) < now]
+        now = self._clock.now()
+        return [loan.isbn for loan in self._loans.all() if loan.is_overdue(now)]
 
-    async def _persist_loan(self, isbn: str, member_id: str, due: dt.datetime) -> None:
-        # Le bloc with valide la transaction, ou l'annule si l'écriture lève.
-        with self._db:
-            self._db.execute(
-                "INSERT OR REPLACE INTO loans (isbn, mbr_id, due) VALUES (?, ?, ?)",
-                (isbn, member_id, due.isoformat()),
-            )
+    def history(self, isbn: str) -> list[tuple[str, str, dt.datetime]]:
+        return self._history.for_isbn(isbn)
 
-    async def _persist_return(self, isbn: str) -> None:
-        with self._db:
-            self._db.execute("DELETE FROM loans WHERE isbn = ?", (isbn,))
-
-    def close(self) -> None:
-        self._db.close()
+    # Amendes
 
     def compute_fine(self, member_id: str) -> float:
-        member = self.find_member(member_id)
-        if member is None:
-            raise UnknownMemberError("Membre inconnu")
-        total = 0.0
-        for book in member.borrowed_books():
-            due = self.due_date(book.isbn())
-            if due is not None and due < dt.datetime.now():
-                late_days = (dt.datetime.now() - due).days
-                total = total + self._fee.amount(max(late_days, 0))
-        return total
+        member = self._require_member(member_id)
+        loans = [self._loans.find(book.isbn()) for book in member.borrowed_books()]
+        return self._fines.fine_for([loan for loan in loans if loan is not None], self._clock.now())
+
+    # E-mails
 
     def _find_member_and_book(self, member_id: str, isbn: str) -> tuple[LibraryMember, Book]:
-        member = self.find_member(member_id)
-        if member is None:
-            raise UnknownMemberError("Membre inconnu")
-        return member, self._find_book(isbn)
+        return self._require_member(member_id), self._catalog.find(isbn)
 
     def notify_late(self, member_id: str, isbn: str) -> None:
         self._notifier.late(*self._find_member_and_book(member_id, isbn))
