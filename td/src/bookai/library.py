@@ -246,33 +246,31 @@ class Library:
                 total = total + self._fee.amount(max(late_days, 0))
         return total
 
-    def notify_late(self, member_id: str, isbn: str) -> None:
+    def _find_member_and_book(self, member_id: str, isbn: str) -> tuple[LibraryMember, Book]:
         member = self.find_member(member_id)
         if member is None:
             raise UnknownMemberError("Membre inconnu")
-        book = self._find_book(isbn)
+        return member, self._find_book(isbn)
+
+    def _notify(self, member: LibraryMember, subject: str, body: str) -> None:
+        self._notifications.append(
+            "bibliotheque@example.org|" + member.email() + "|" + subject + "|" + body
+        )
+
+    def notify_late(self, member_id: str, isbn: str) -> None:
+        member, book = self._find_member_and_book(member_id, isbn)
         subject = "Retard : " + book.title()
         body = "Bonjour " + member.name() + ", « " + book.title() + " » est en retard."
-        self._notifications.append(
-            "bibliotheque@example.org|" + member.email() + "|" + subject + "|" + body
-        )
+        self._notify(member, subject, body)
 
     def notify_returned(self, member_id: str, isbn: str) -> None:
-        member = self.find_member(member_id)
-        if member is None:
-            raise UnknownMemberError("Membre inconnu")
-        book = self._find_book(isbn)
+        member, book = self._find_member_and_book(member_id, isbn)
         subject = "Retour : " + book.title()
         body = "Bonjour " + member.name() + ", nous avons bien reçu « " + book.title() + " »."
-        self._notifications.append(
-            "bibliotheque@example.org|" + member.email() + "|" + subject + "|" + body
-        )
+        self._notify(member, subject, body)
 
     def notify_due_soon(self, member_id: str, isbn: str) -> None:
-        member = self.find_member(member_id)
-        if member is None:
-            raise UnknownMemberError("Membre inconnu")
-        book = self._find_book(isbn)
+        member, book = self._find_member_and_book(member_id, isbn)
         subject = "Bientôt dû : " + book.title()
         body = (
             "Bonjour "
@@ -283,9 +281,7 @@ class Library:
             + str(DUE_SOON_DAYS)
             + " jours."
         )
-        self._notifications.append(
-            "bibliotheque@example.org|" + member.email() + "|" + subject + "|" + body
-        )
+        self._notify(member, subject, body)
 
     def sent_mails(self) -> list[str]:
         return self._notifications
