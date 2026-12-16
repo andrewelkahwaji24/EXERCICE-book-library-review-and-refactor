@@ -7,7 +7,8 @@ from bookai.book import Book
 from bookai.library import (
     BookUnavailableError,
     DuplicateIsbnError,
-    InvalidMemberError,
+    DuplicateMemberNameError,
+    InvalidEmailError,
     Library,
     LoanLimitReachedError,
     UnknownMemberError,
@@ -103,8 +104,14 @@ def test_register_derives_name_from_email(lib: Library) -> None:
 
 
 def test_register_rejects_bad_email(lib: Library) -> None:
-    with pytest.raises(InvalidMemberError):
+    with pytest.raises(InvalidEmailError):
         lib.register("m2", "Bob", "bob.example.org")
+
+
+def test_register_rejects_duplicate_name(lib: Library) -> None:
+    lib.register("m2", "Bob", "bob@example.org")
+    with pytest.raises(DuplicateMemberNameError):
+        lib.register("m3", "Bob", "bob2@example.org")
 
 
 def test_summary(lib: Library) -> None:

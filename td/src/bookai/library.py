@@ -2,6 +2,7 @@
 
 import datetime as dt
 import random
+import re
 import sqlite3
 import time
 
@@ -15,6 +16,7 @@ DUE_SOON_DAYS = 3
 LATE_FEE_RATE = 0.5
 LATE_FEE_CURRENCY = "EUR"
 ISBN_SERVICE_MAX_DELAY_SECONDS = 0.02
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class LibraryError(Exception):
@@ -30,6 +32,14 @@ class BookNotFoundError(LibraryError):
 
 
 class InvalidMemberError(LibraryError):
+    pass
+
+
+class InvalidEmailError(InvalidMemberError):
+    pass
+
+
+class DuplicateMemberNameError(InvalidMemberError):
     pass
 
 
@@ -129,27 +139,17 @@ class Library:
         return None
 
     def register(self, member_id: str, name: str, email: str) -> LibraryMember:
-        if "@" in email:
-            if name != "":
-                duplicate = None
-                for m in self._members:
-                    if m.name() == name:
-                        duplicate = m
-                if duplicate is None:
-                    if member_id == "":
-                        member_id = "M" + str(len(self._books))
-                    member = LibraryMember(member_id, name, email)
-                    self._members.append(member)
-                    return member
-                else:
-                    raise InvalidMemberError("Membre invalide")
-            else:
-                name = email.split("@")[0]
-                member = LibraryMember(member_id, name, email)
-                self._members.append(member)
-                return member
-        else:
-            raise InvalidMemberError("Membre invalide")
+        if not EMAIL_PATTERN.match(email):
+            raise InvalidEmailError("Adresse e-mail invalide : " + email)
+        if name == "":
+            name = email.split("@")[0]
+        elif any(m.name() == name for m in self._members):
+            raise DuplicateMemberNameError("Un membre s'appelle déjà " + name)
+        if member_id == "":
+            member_id = "M" + str(len(self._members))
+        member = LibraryMember(member_id, name, email)
+        self._members.append(member)
+        return member
 
     def summary(self, member_id: str) -> str:
         member = self.find_member(member_id)
