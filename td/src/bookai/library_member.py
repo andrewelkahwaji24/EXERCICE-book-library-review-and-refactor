@@ -20,6 +20,9 @@ class LibraryMember:
     def borrowed_books(self) -> list[Book]:
         return list(self._borrowed_books)
 
+    def has_borrowed(self, book: Book) -> bool:
+        return book in self._borrowed_books
+
     def borrowed_count(self) -> int:
         return len(self._borrowed_books)
 

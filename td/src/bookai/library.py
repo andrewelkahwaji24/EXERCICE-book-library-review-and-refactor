@@ -195,9 +195,9 @@ class Library:
             )
         due = dt.datetime.now() + dt.timedelta(days=days)
         self._check_isbn_service()
+        await self._persist_loan(isbn, member_id, due)
         member.borrow_book(book)
         self._history.append(("checkout", isbn, member_id, dt.datetime.now()))
-        await self._persist_loan(isbn, member_id, due)
         return due
 
     async def return_book(self, member_id: str, isbn: str) -> None:
@@ -205,9 +205,11 @@ class Library:
         if member is None:
             raise UnknownMemberError("Membre inconnu")
         book = self._find_book(isbn)
+        if not member.has_borrowed(book):
+            raise LoanNotFoundError("Ce membre n'a pas emprunté ce livre")
+        await self._persist_return(isbn)
         member.return_book(book)
         self._history.append(("return", isbn, member_id, dt.datetime.now()))
-        await self._persist_return(isbn)
 
     async def renew(self, member_id: str, isbn: str) -> None:
         if self.find_member(member_id) is None:
@@ -218,8 +220,8 @@ class Library:
         if due <= dt.datetime.now():
             raise RenewalRefusedError("Prêt en retard, renouvellement impossible")
         new_due = due + dt.timedelta(days=RENEWAL_DURATION_DAYS)
-        self._history.append(("renew", isbn, member_id, dt.datetime.now()))
         await self._persist_loan(isbn, member_id, new_due)
+        self._history.append(("renew", isbn, member_id, dt.datetime.now()))
 
     def due_date(self, isbn: str) -> dt.datetime | None:
         row = self._db.execute("SELECT due FROM loans WHERE isbn = ?", (isbn,)).fetchone()
@@ -233,15 +235,16 @@ class Library:
         return [isbn for isbn, due in rows if dt.datetime.fromisoformat(due) < now]
 
     async def _persist_loan(self, isbn: str, member_id: str, due: dt.datetime) -> None:
-        self._db.execute(
-            "INSERT OR REPLACE INTO loans (isbn, mbr_id, due) VALUES (?, ?, ?)",
-            (isbn, member_id, due.isoformat()),
-        )
-        self._db.commit()
+        # Le bloc with valide la transaction, ou l'annule si l'écriture lève.
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO loans (isbn, mbr_id, due) VALUES (?, ?, ?)",
+                (isbn, member_id, due.isoformat()),
+            )
 
     async def _persist_return(self, isbn: str) -> None:
-        self._db.execute("DELETE FROM loans WHERE isbn = ?", (isbn,))
-        self._db.commit()
+        with self._db:
+            self._db.execute("DELETE FROM loans WHERE isbn = ?", (isbn,))
 
     def close(self) -> None:
         self._db.close()
