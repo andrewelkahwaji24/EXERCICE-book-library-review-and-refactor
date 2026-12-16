@@ -5,6 +5,7 @@ import random
 import re
 import sqlite3
 import time
+from collections import deque
 
 from bookai.book import Book, BookStatus
 from bookai.library_member import LibraryMember
@@ -16,6 +17,7 @@ DUE_SOON_DAYS = 3
 LATE_FEE_RATE = 0.5
 LATE_FEE_CURRENCY = "EUR"
 ISBN_SERVICE_MAX_DELAY_SECONDS = 0.02
+MAX_STORED_NOTIFICATIONS = 100
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -80,12 +82,14 @@ class Library:
     def __init__(self, db_path: str = ":memory:") -> None:
         self._books: list[Book] = []
         self._members: list[LibraryMember] = []
-        self._history: list[tuple[str, str, str, dt.datetime]] = []
-        self._notifications: list[str] = []
+        self._notifications: deque[str] = deque(maxlen=MAX_STORED_NOTIFICATIONS)
         self._fee = LateFee(LATE_FEE_RATE, LATE_FEE_CURRENCY)
         self._db = sqlite3.connect(db_path)
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS loans (isbn TEXT PRIMARY KEY, mbr_id TEXT, due TEXT)"
+        )
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS loan_events (kind TEXT, isbn TEXT, mbr_id TEXT, at TEXT)"
         )
         self._db.commit()
 
@@ -197,7 +201,7 @@ class Library:
         self._check_isbn_service()
         await self._persist_loan(isbn, member_id, due)
         member.borrow_book(book)
-        self._history.append(("checkout", isbn, member_id, dt.datetime.now()))
+        self._record_event("checkout", isbn, member_id)
         return due
 
     async def return_book(self, member_id: str, isbn: str) -> None:
@@ -209,7 +213,7 @@ class Library:
             raise LoanNotFoundError("Ce membre n'a pas emprunté ce livre")
         await self._persist_return(isbn)
         member.return_book(book)
-        self._history.append(("return", isbn, member_id, dt.datetime.now()))
+        self._record_event("return", isbn, member_id)
 
     async def renew(self, member_id: str, isbn: str) -> None:
         if self.find_member(member_id) is None:
@@ -221,7 +225,20 @@ class Library:
             raise RenewalRefusedError("Prêt en retard, renouvellement impossible")
         new_due = due + dt.timedelta(days=RENEWAL_DURATION_DAYS)
         await self._persist_loan(isbn, member_id, new_due)
-        self._history.append(("renew", isbn, member_id, dt.datetime.now()))
+        self._record_event("renew", isbn, member_id)
+
+    def _record_event(self, kind: str, isbn: str, member_id: str) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT INTO loan_events (kind, isbn, mbr_id, at) VALUES (?, ?, ?, ?)",
+                (kind, isbn, member_id, dt.datetime.now().isoformat()),
+            )
+
+    def history(self, isbn: str) -> list[tuple[str, str, dt.datetime]]:
+        rows = self._db.execute(
+            "SELECT kind, mbr_id, at FROM loan_events WHERE isbn = ? ORDER BY rowid", (isbn,)
+        ).fetchall()
+        return [(kind, member_id, dt.datetime.fromisoformat(at)) for kind, member_id, at in rows]
 
     def due_date(self, isbn: str) -> dt.datetime | None:
         row = self._db.execute("SELECT due FROM loans WHERE isbn = ?", (isbn,)).fetchone()
@@ -299,4 +316,4 @@ class Library:
         self._notify(member, subject, body)
 
     def sent_mails(self) -> list[str]:
-        return self._notifications
+        return list(self._notifications)
