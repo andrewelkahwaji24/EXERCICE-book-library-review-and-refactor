@@ -7,7 +7,6 @@ import pytest
 
 from bookai.book import Book
 from bookai.library import (
-    MAX_STORED_NOTIFICATIONS,
     BookUnavailableError,
     DuplicateIsbnError,
     DuplicateMemberIdError,
@@ -20,6 +19,7 @@ from bookai.library import (
     UnknownMemberError,
 )
 from bookai.library_member import LibraryMember
+from bookai.notifier import MAX_STORED_NOTIFICATIONS
 
 
 @pytest.fixture
