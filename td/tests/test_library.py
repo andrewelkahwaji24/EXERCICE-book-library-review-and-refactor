@@ -6,20 +6,31 @@ from pathlib import Path
 import pytest
 
 from bookai.book import Book
-from bookai.library import (
+from bookai.clock import Clock
+from bookai.errors import (
     BookUnavailableError,
     DuplicateIsbnError,
     DuplicateMemberIdError,
     DuplicateMemberNameError,
     InvalidEmailError,
-    Library,
     LoanLimitReachedError,
     LoanNotFoundError,
     RenewalRefusedError,
     UnknownMemberError,
 )
+from bookai.library import Library
 from bookai.library_member import LibraryMember
+from bookai.loan import Loan
+from bookai.loan_repository import LoanRepository
 from bookai.notifier import MAX_STORED_NOTIFICATIONS
+
+
+class FixedClock(Clock):
+    def __init__(self, current: dt.datetime) -> None:
+        self.current = current
+
+    def now(self) -> dt.datetime:
+        return self.current
 
 
 @pytest.fixture
@@ -202,29 +213,65 @@ def test_mark_lost_then_found(lib: Library) -> None:
     assert lib.status_label(lib.books()[0]) == "disponible"
 
 
-async def _failing_write(*_args: object) -> None:
-    raise sqlite3.OperationalError("base indisponible")
+class FailingLoanRepository(LoanRepository):
+    """Dépôt qui accepte les lectures mais refuse les écritures choisies."""
+
+    def __init__(self) -> None:
+        super().__init__(sqlite3.connect(":memory:"))
+        self.fail_on_save = False
+        self.fail_on_delete = False
+
+    async def save(self, loan: Loan) -> None:
+        if self.fail_on_save:
+            raise sqlite3.OperationalError("base indisponible")
+        await super().save(loan)
+
+    async def delete(self, isbn: str) -> None:
+        if self.fail_on_delete:
+            raise sqlite3.OperationalError("base indisponible")
+        await super().delete(isbn)
 
 
-def test_failed_checkout_leaves_memory_unchanged(
-    lib: Library, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(lib, "_persist_loan", _failing_write)
+def _library_with(loans: LoanRepository) -> Library:
+    library = Library(loans=loans)
+    library.add_book(Book("Dune", "Frank Herbert", 1965, "111"))
+    library.add_member(LibraryMember("m1", "Alice", "alice@example.org"))
+    return library
+
+
+def test_failed_checkout_leaves_memory_unchanged() -> None:
+    loans = FailingLoanRepository()
+    loans.fail_on_save = True
+    library = _library_with(loans)
     with pytest.raises(sqlite3.OperationalError):
-        asyncio.run(lib.checkout("m1", "111"))
-    member = lib.find_member("m1")
+        asyncio.run(library.checkout("m1", "111"))
+    member = library.find_member("m1")
     assert member is not None
     assert member.borrowed_count() == 0
-    assert lib.books()[0].is_available()
+    assert library.books()[0].is_available()
 
 
-def test_failed_return_keeps_the_loan(lib: Library, monkeypatch: pytest.MonkeyPatch) -> None:
-    asyncio.run(lib.checkout("m1", "111"))
-    monkeypatch.setattr(lib, "_persist_return", _failing_write)
+def test_failed_return_keeps_the_loan() -> None:
+    loans = FailingLoanRepository()
+    library = _library_with(loans)
+    asyncio.run(library.checkout("m1", "111"))
+    loans.fail_on_delete = True
     with pytest.raises(sqlite3.OperationalError):
-        asyncio.run(lib.return_book("m1", "111"))
-    assert not lib.books()[0].is_available()
-    assert lib.due_date("111") is not None
+        asyncio.run(library.return_book("m1", "111"))
+    assert not library.books()[0].is_available()
+    assert library.due_date("111") is not None
+
+
+def test_fine_uses_the_injected_clock() -> None:
+    start = dt.datetime(2026, 1, 1, 12, 0)
+    clock = FixedClock(start)
+    library = Library(clock=clock)
+    library.add_book(Book("Dune", "Frank Herbert", 1965, "111"))
+    library.add_member(LibraryMember("m1", "Alice", "alice@example.org"))
+    due = asyncio.run(library.checkout("m1", "111"))
+    assert due == start + dt.timedelta(days=21)
+    clock.current = due + dt.timedelta(days=4)
+    assert library.compute_fine("m1") == pytest.approx(2.0)
 
 
 def test_return_of_a_book_not_borrowed_by_member(lib: Library) -> None:
