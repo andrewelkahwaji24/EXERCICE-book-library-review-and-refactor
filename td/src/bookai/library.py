@@ -156,8 +156,8 @@ class Library:
             raise Exception("Livre indisponible")
         if len(member.borrowed_books()) >= MAX_LOANS_PER_MEMBER:
             raise Exception("Limite de " + str(MAX_LOANS_PER_MEMBER) + " livres atteinte")
-        self._check_isbn_service()
         due = dt.datetime.now() + dt.timedelta(days=days)
+        self._check_isbn_service()
         member.borrow_book(book)
         self._due[isbn] = due
         self._history.append(("checkout", isbn, member_id, dt.datetime.now()))
