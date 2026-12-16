@@ -1,5 +1,6 @@
 import asyncio
 import datetime as dt
+from pathlib import Path
 
 import pytest
 
@@ -166,6 +167,18 @@ def test_borrowed_books_cannot_be_changed_from_outside(lib: Library) -> None:
     assert member is not None
     member.borrowed_books().clear()
     assert member.borrowed_count() == 1
+
+
+def test_due_date_is_read_from_database(tmp_path: Path) -> None:
+    db_path = str(tmp_path / "loans.db")
+    first = Library(db_path)
+    first.add_book(Book("Dune", "Frank Herbert", 1965, "111"))
+    first.add_member(LibraryMember("m1", "Alice", "alice@example.org"))
+    due = asyncio.run(first.checkout("m1", "111"))
+    first.close()
+    reopened = Library(db_path)
+    assert reopened.due_date("111") == due
+    reopened.close()
 
 
 def test_due_date_is_21_days_from_now(lib: Library) -> None:
