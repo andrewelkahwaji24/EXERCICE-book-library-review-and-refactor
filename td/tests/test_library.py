@@ -4,7 +4,14 @@ import datetime as dt
 import pytest
 
 from bookai.book import Book
-from bookai.library import Library
+from bookai.library import (
+    BookUnavailableError,
+    DuplicateIsbnError,
+    InvalidMemberError,
+    Library,
+    LoanLimitReachedError,
+    UnknownMemberError,
+)
 from bookai.library_member import LibraryMember
 
 
@@ -26,7 +33,7 @@ def test_search_by_author(lib: Library) -> None:
 
 
 def test_duplicate_isbn_is_rejected(lib: Library) -> None:
-    with pytest.raises(Exception, match="ISBN"):
+    with pytest.raises(DuplicateIsbnError):
         lib.add_book(Book("Autre", "X", 2000, "111"))
 
 
@@ -37,7 +44,7 @@ def test_checkout_marks_book_borrowed(lib: Library) -> None:
 
 def test_checkout_unavailable_book(lib: Library) -> None:
     asyncio.run(lib.checkout("m1", "111"))
-    with pytest.raises(Exception, match="indisponible"):
+    with pytest.raises(BookUnavailableError):
         asyncio.run(lib.checkout("m1", "111"))
 
 
@@ -45,12 +52,12 @@ def test_checkout_limit_is_five(lib: Library) -> None:
     for i in range(5):
         lib.add_book(Book(f"T{i}", "A", 2000, f"9{i}"))
         asyncio.run(lib.checkout("m1", f"9{i}"))
-    with pytest.raises(Exception, match="Limite"):
+    with pytest.raises(LoanLimitReachedError):
         asyncio.run(lib.checkout("m1", "111"))
 
 
 def test_checkout_unknown_member(lib: Library) -> None:
-    with pytest.raises(Exception, match="Membre inconnu"):
+    with pytest.raises(UnknownMemberError):
         asyncio.run(lib.checkout("zzz", "111"))
 
 
@@ -96,7 +103,7 @@ def test_register_derives_name_from_email(lib: Library) -> None:
 
 
 def test_register_rejects_bad_email(lib: Library) -> None:
-    with pytest.raises(Exception, match="invalide"):
+    with pytest.raises(InvalidMemberError):
         lib.register("m2", "Bob", "bob.example.org")
 
 
@@ -113,7 +120,7 @@ def test_due_date_is_21_days_from_now(lib: Library) -> None:
 
 @pytest.mark.parametrize("notify", ["notify_late", "notify_returned", "notify_due_soon"])
 def test_notify_unknown_member(lib: Library, notify: str) -> None:
-    with pytest.raises(Exception, match="Membre inconnu"):
+    with pytest.raises(UnknownMemberError):
         getattr(lib, notify)("zzz", "111")
 
 

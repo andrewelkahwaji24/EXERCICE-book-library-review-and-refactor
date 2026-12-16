@@ -18,6 +18,34 @@ LATE_FEE_CURRENCY = "EUR"
 ISBN_SERVICE_MAX_DELAY_SECONDS = 0.02
 
 
+class LibraryError(Exception):
+    """Base commune des erreurs de règles métier de la bibliothèque."""
+
+
+class DuplicateIsbnError(LibraryError):
+    pass
+
+
+class BookNotFoundError(LibraryError):
+    pass
+
+
+class InvalidMemberError(LibraryError):
+    pass
+
+
+class UnknownMemberError(LibraryError):
+    pass
+
+
+class BookUnavailableError(LibraryError):
+    pass
+
+
+class LoanLimitReachedError(LibraryError):
+    pass
+
+
 class LateFee:
     def __init__(self, rate: float, currency: str) -> None:
         self.rate = rate
@@ -44,7 +72,7 @@ class Library:
     def add_book(self, book: Book) -> None:
         for b in self._books:
             if b.isbn() == book.isbn():
-                raise Exception("ISBN déjà présent au catalogue")
+                raise DuplicateIsbnError("ISBN déjà présent au catalogue")
         self._books.append(book)
 
     def books(self) -> list[Book]:
@@ -68,7 +96,7 @@ class Library:
         for b in self._books:
             if b.isbn() == isbn:
                 return b
-        raise Exception("Livre introuvable")
+        raise BookNotFoundError("Livre introuvable")
 
     def status_label(self, book: Book) -> str:
         if book.status() == "available":
@@ -115,19 +143,19 @@ class Library:
                     self._members.append(member)
                     return member
                 else:
-                    raise Exception("Membre invalide")
+                    raise InvalidMemberError("Membre invalide")
             else:
                 name = email.split("@")[0]
                 member = LibraryMember(member_id, name, email)
                 self._members.append(member)
                 return member
         else:
-            raise Exception("Membre invalide")
+            raise InvalidMemberError("Membre invalide")
 
     def summary(self, member_id: str) -> str:
         member = self.find_member(member_id)
         if member is None:
-            raise Exception("Membre inconnu")
+            raise UnknownMemberError("Membre inconnu")
         if len(member.borrowed_books()) > 0:
             first = member.borrowed_books()[0].title()
         else:
@@ -148,12 +176,14 @@ class Library:
     ) -> dt.datetime:
         member = self.find_member(member_id)
         if member is None:
-            raise Exception("Membre inconnu")
+            raise UnknownMemberError("Membre inconnu")
         book = self._find_book(isbn)
         if not book.is_available():
-            raise Exception("Livre indisponible")
+            raise BookUnavailableError("Livre indisponible")
         if len(member.borrowed_books()) >= MAX_LOANS_PER_MEMBER:
-            raise Exception("Limite de " + str(MAX_LOANS_PER_MEMBER) + " livres atteinte")
+            raise LoanLimitReachedError(
+                "Limite de " + str(MAX_LOANS_PER_MEMBER) + " livres atteinte"
+            )
         due = dt.datetime.now() + dt.timedelta(days=days)
         self._check_isbn_service()
         member.borrow_book(book)
@@ -165,7 +195,7 @@ class Library:
     async def return_book(self, member_id: str, isbn: str) -> None:
         member = self.find_member(member_id)
         if member is None:
-            raise Exception("Membre inconnu")
+            raise UnknownMemberError("Membre inconnu")
         book = self._find_book(isbn)
         member.return_book(book)
         del self._due[isbn]
@@ -207,7 +237,7 @@ class Library:
     def compute_fine(self, member_id: str) -> float:
         member = self.find_member(member_id)
         if member is None:
-            raise Exception("Membre inconnu")
+            raise UnknownMemberError("Membre inconnu")
         total = 0.0
         for book in member.borrowed_books():
             due = self._due.get(book.isbn())
@@ -219,7 +249,7 @@ class Library:
     def notify_late(self, member_id: str, isbn: str) -> None:
         member = self.find_member(member_id)
         if member is None:
-            raise Exception("Membre inconnu")
+            raise UnknownMemberError("Membre inconnu")
         book = self._find_book(isbn)
         subject = "Retard : " + book.title()
         body = "Bonjour " + member.name() + ", « " + book.title() + " » est en retard."
@@ -230,7 +260,7 @@ class Library:
     def notify_returned(self, member_id: str, isbn: str) -> None:
         member = self.find_member(member_id)
         if member is None:
-            raise Exception("Membre inconnu")
+            raise UnknownMemberError("Membre inconnu")
         book = self._find_book(isbn)
         subject = "Retour : " + book.title()
         body = "Bonjour " + member.name() + ", nous avons bien reçu « " + book.title() + " »."
@@ -241,7 +271,7 @@ class Library:
     def notify_due_soon(self, member_id: str, isbn: str) -> None:
         member = self.find_member(member_id)
         if member is None:
-            raise Exception("Membre inconnu")
+            raise UnknownMemberError("Membre inconnu")
         book = self._find_book(isbn)
         subject = "Bientôt dû : " + book.title()
         body = (
